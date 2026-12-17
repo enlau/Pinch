@@ -1,0 +1,3923 @@
+openapi: 3.1.0
+info:
+  title: 'Pinch API'
+  version: 1.0.0
+  description: 'Workspace, collection, environment, HTTP execution and durable collection runner API. Token abilities and workspace roles are both required.'
+servers:
+  -
+    url: /api/v1
+security:
+  -
+    bearerAuth: []
+paths:
+  /workspaces:
+    get:
+      operationId: listWorkspaces
+      summary: 'List workspaces where the authenticated user is a member'
+      description: 'Requires workspaces:read. Ordered by creation time and UUID descending.'
+      parameters:
+        -
+          name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        -
+          name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+      responses:
+        200:
+          description: 'Cursor-paginated workspace resources'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - links
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Workspace'
+                  links:
+                    type: object
+                    properties:
+                      first:
+                        type: 'null'
+                      last:
+                        type: 'null'
+                      prev:
+                        type:
+                          - string
+                          - 'null'
+                      next:
+                        type:
+                          - string
+                          - 'null'
+                  meta:
+                    type: object
+                    properties:
+                      path:
+                        type: string
+                      per_page:
+                        type: integer
+                      next_cursor:
+                        type:
+                          - string
+                          - 'null'
+                      prev_cursor:
+                        type:
+                          - string
+                          - 'null'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+        500:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createWorkspace
+      summary: 'Create a workspace, owner membership, and Default environment atomically'
+      description: 'Requires workspaces:write. Slugs are unique per owner. Caller-supplied ownership or settings are rejected.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - name
+                - slug
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                slug:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                  pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+            example:
+              name: Engineering
+              slug: engineering
+      responses:
+        201:
+          description: 'Workspace created with its owner membership and Default environment'
+          headers:
+            Location:
+              schema:
+                type: string
+            ETag:
+              description: 'Quoted lock_version'
+              schema:
+                type: string
+              example: '"1"'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceEnvelope'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+        500:
+          $ref: '#/components/responses/Problem'
+  '/workspaces/{workspace}':
+    get:
+      operationId: showWorkspace
+      summary: 'Retrieve an authorized workspace'
+      description: 'Requires membership and workspaces:read. Missing, malformed, and foreign identifiers return 404.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        200:
+          description: 'Workspace resource'
+          headers:
+            ETag:
+              description: 'Quoted lock_version'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceEnvelope'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+        500:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchWorkspace
+      description: 'Owner/admin with workspaces:write. Slug is unique per owner.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Workspace'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkspacePatch'
+    put:
+      operationId: putWorkspace
+      description: 'Owner/admin with workspaces:write. Slug is unique per owner.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Workspace'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkspacePatch'
+    delete:
+      operationId: deactivateWorkspace
+      description: 'Owner only, with workspaces:write. Deactivates immediately; scheduled purge removes private files and relational state after a five-minute execution grace period.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        202:
+          description: 'Mutation accepted'
+        401:
+          $ref: '#/components/responses/Problem'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+  '/workspaces/{workspace}/executions':
+    parameters:
+      -
+        $ref: '#/components/parameters/WorkspaceId'
+    post:
+      operationId: executeRequest
+      summary: 'Execute an inline or saved request through the public destination proxy'
+      description: 'Requires executions:run and editor, admin, or owner membership. API bearer credentials are never forwarded. Targets must resolve entirely to public addresses on HTTP/HTTPS ports 80/443. URLs own the path; query_params owns the query. Raw text and variable whitespace are preserved. Admission is distributed and fail-closed. There are no automatic retries.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecutionInput'
+            example:
+              request:
+                method: GET
+                url_template: 'https://example.com'
+                options:
+                  timeout_ms: 15000
+                  follow_redirects: false
+      responses:
+        200:
+          description: 'Accepted execution; upstream HTTP errors and transport failures are represented in the envelope'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionEnvelope'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+        503:
+          $ref: '#/components/responses/Problem'
+  '/workspaces/{workspace}/uploads':
+    parameters:
+      -
+        $ref: '#/components/parameters/WorkspaceId'
+    post:
+      operationId: createUpload
+      summary: 'Store a private, expiring upload for binary or multipart execution'
+      description: 'Requires uploads:write and editor, admin, or owner membership. Maximum file size is 10 MiB.'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        201:
+          description: 'Opaque upload reference; storage paths are never returned'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Upload'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+  '/workspaces/{workspace}/uploads/{upload}':
+    parameters:
+      -
+        $ref: '#/components/parameters/WorkspaceId'
+      -
+        name: upload
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      operationId: deleteUpload
+      summary: 'Delete an authorized upload and its private object'
+      description: 'Requires uploads:write and editor, admin, or owner membership.'
+      responses:
+        204:
+          description: 'Upload deleted'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+  '/workspaces/{workspace}/artifacts/{artifact}':
+    parameters:
+      -
+        $ref: '#/components/parameters/WorkspaceId'
+      -
+        name: artifact
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: downloadResponseArtifact
+      summary: 'Download an unexpired response body as a private attachment'
+      description: 'Requires executions:run and editor, admin, or owner membership. Foreign and expired artifacts return 404.'
+      responses:
+        200:
+          description: 'Original encoded bytes; attachment, nosniff, and private no-store headers'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+  '/workspaces/{workspace}/collections':
+    get:
+      operationId: listCollections
+      description: 'Requires collections:read and any workspace membership. Cursor pagination; variable ciphertext and request bodies are excluded from list queries.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        -
+          name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Collection'
+                  links:
+                    type: object
+                  meta:
+                    type: object
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createCollection
+      description: 'Requires collections:write and owner, admin, or editor membership.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        201:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Collection'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectionInput'
+  '/workspaces/{workspace}/collections/{collection}':
+    get:
+      operationId: showCollection
+      description: 'Requires collections:read and membership. Every parent-child route scope is enforced.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Collection'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchCollection
+      description: 'Requires collections:write and owner, admin, or editor membership. Partial field updates; protected tenant fields are rejected.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Collection'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectionPatch'
+    put:
+      operationId: putCollection
+      description: 'Requires collections:write and owner, admin, or editor membership. Partial field updates; protected tenant fields are rejected.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Collection'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectionPatch'
+    delete:
+      operationId: deleteCollection
+      description: 'Requires collections:write and owner, admin, or editor membership. Uses the child ETag. Default environment deletion returns 409.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        204:
+          description: 'Mutation accepted'
+        401:
+          $ref: '#/components/responses/Problem'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+  '/workspaces/{workspace}/collections/{collection}/requests':
+    get:
+      operationId: listSavedRequests
+      description: 'Requires collections:read and any workspace membership. Cursor pagination; variable ciphertext and request bodies are excluded from list queries.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        -
+          name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SavedRequestSummary'
+                  links:
+                    type: object
+                  meta:
+                    type: object
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createSavedRequest
+      description: 'Requires collections:write and owner, admin, or editor membership.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        201:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SavedRequest'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavedRequestInput'
+  '/workspaces/{workspace}/collections/{collection}/requests/{savedRequest}':
+    get:
+      operationId: showSavedRequest
+      description: 'Requires collections:read and membership. Every parent-child route scope is enforced.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: savedRequest
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SavedRequest'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchSavedRequest
+      description: 'Requires collections:write and owner, admin, or editor membership. Partial field updates; protected tenant fields are rejected.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: savedRequest
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SavedRequest'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavedRequestPatch'
+    put:
+      operationId: putSavedRequest
+      description: 'Requires collections:write and owner, admin, or editor membership. Partial field updates; protected tenant fields are rejected.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: savedRequest
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SavedRequest'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavedRequestPatch'
+    delete:
+      operationId: deleteSavedRequest
+      description: 'Requires collections:write and owner, admin, or editor membership. Uses the child ETag. Default environment deletion returns 409.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: savedRequest
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        204:
+          description: 'Mutation accepted'
+        401:
+          $ref: '#/components/responses/Problem'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+  '/workspaces/{workspace}/environments':
+    get:
+      operationId: listEnvironments
+      description: 'Requires environments:read and any workspace membership. Cursor pagination; variable ciphertext and request bodies are excluded from list queries.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        -
+          name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Environment'
+                  links:
+                    type: object
+                  meta:
+                    type: object
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createEnvironment
+      description: 'Requires environments:write and owner, admin, or editor membership.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        201:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Environment'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentInput'
+  '/workspaces/{workspace}/environments/{environment}':
+    get:
+      operationId: showEnvironment
+      description: 'Requires environments:read and membership. Every parent-child route scope is enforced.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Environment'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchEnvironment
+      description: 'Requires environments:write and owner, admin, or editor membership. Partial field updates; protected tenant fields are rejected.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Environment'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentPatch'
+    put:
+      operationId: putEnvironment
+      description: 'Requires environments:write and owner, admin, or editor membership. Partial field updates; protected tenant fields are rejected.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Environment'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentPatch'
+    delete:
+      operationId: deleteEnvironment
+      description: 'Requires environments:write and owner, admin, or editor membership. Uses the child ETag. Default environment deletion returns 409.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        204:
+          description: 'Mutation accepted'
+        401:
+          $ref: '#/components/responses/Problem'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+  '/workspaces/{workspace}/environments/{environment}/variables':
+    get:
+      operationId: listEnvironmentVariables
+      description: 'Requires environments:read and any workspace membership. Cursor pagination; variable ciphertext and request bodies are excluded from list queries.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        -
+          name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/EnvironmentVariable'
+                  links:
+                    type: object
+                  meta:
+                    type: object
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createEnvironmentVariable
+      description: 'Requires environments:write and owner, admin, or editor membership.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        201:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/EnvironmentVariable'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VariableInput'
+  '/workspaces/{workspace}/environments/{environment}/variables/{variable}':
+    get:
+      operationId: showEnvironmentVariable
+      description: 'Requires environments:read and membership. Every parent-child route scope is enforced.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: variable
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/EnvironmentVariable'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchEnvironmentVariable
+      description: 'Requires environments:write and owner, admin, or editor membership. Partial field updates; protected tenant fields are rejected.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: variable
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/EnvironmentVariable'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VariablePatch'
+    put:
+      operationId: putEnvironmentVariable
+      description: 'Requires environments:write and owner, admin, or editor membership. Partial field updates; protected tenant fields are rejected.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: variable
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/EnvironmentVariable'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VariablePatch'
+    delete:
+      operationId: deleteEnvironmentVariable
+      description: 'Requires environments:write and owner, admin, or editor membership. Uses the child ETag. Default environment deletion returns 409.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: variable
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        204:
+          description: 'Mutation accepted'
+        401:
+          $ref: '#/components/responses/Problem'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+  '/workspaces/{workspace}/collections/reorder':
+    post:
+      operationId: reorderCollections
+      description: 'Requires collections:write and editor or higher. Use workspace ETag. Supply all IDs exactly once. Updates positions and child revisions atomically; returns new parent ETag.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Workspace'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Ordering'
+  '/workspaces/{workspace}/collections/{collection}/requests/reorder':
+    post:
+      operationId: reorderSavedRequests
+      description: 'Requires collections:write and editor or higher. Use collection ETag. Supply all child IDs exactly once. Returns new parent ETag.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Collection'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Ordering'
+  '/workspaces/{workspace}/environments/{environment}/default':
+    post:
+      operationId: setDefaultEnvironment
+      description: 'Requires environments:write and editor or higher. Use workspace ETag. Switches default atomically and revises both affected environments.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Workspace'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+  '/workspaces/{workspace}/members':
+    get:
+      operationId: listWorkspaceMembers
+      description: 'Requires members:read and any workspace membership. Returns names, IDs and roles only, with cursor pagination.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        -
+          name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WorkspaceMember'
+                  links:
+                    type: object
+                  meta:
+                    type: object
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: putWorkspaceMember
+      description: 'Owner/admin with members:write. Adds an existing user or changes a membership role. Uses workspace ETag. Cannot change the owner role through this endpoint.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Workspace'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberInput'
+  '/workspaces/{workspace}/members/{member}':
+    delete:
+      operationId: removeWorkspaceMember
+      description: 'Owner/admin with members:write. Uses workspace ETag. Owner cannot be removed.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: member
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        204:
+          description: 'Mutation accepted'
+        401:
+          $ref: '#/components/responses/Problem'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+  '/workspaces/{workspace}/ownership':
+    post:
+      operationId: transferWorkspaceOwnership
+      description: 'Owner only with members:write. Requires an existing member. Previous owner becomes admin; updates owner_id and roles in one transaction. Uses workspace ETag.'
+      parameters:
+        -
+          name: workspace
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: If-Match
+          in: header
+          required: true
+          description: 'One strong quoted lock_version, for example "3". Missing is 428; malformed, weak, wildcard, multiple, or stale is 412.'
+          schema:
+            type: string
+            pattern: '^"[1-9][0-9]{0,17}"$'
+      responses:
+        200:
+          description: 'Resource with its current revision'
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Workspace'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        412:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        428:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnershipInput'
+  '/workspaces/{workspace}/collections/{collection}/runs':
+    post:
+      operationId: startCollectionRun
+      summary: 'Submit an immutable collection run'
+      description: 'Requires runs:write and Owner/Admin/Editor. Idempotency scope is workspace + actor + key. Canonical identical input returns the original run (202); changed input returns 409. Changing live definitions does not change the existing snapshot. Keys expire with 30-day run history. A new key explicitly submits a new run from current definitions; no automatic replay of unknown sends.'
+      parameters:
+        -
+          $ref: '#/components/parameters/WorkspaceId'
+        -
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9._:-]{1,128}$'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartCollectionRunInput'
+      responses:
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+        500:
+          $ref: '#/components/responses/Problem'
+        409:
+          $ref: '#/components/responses/Problem'
+        202:
+          description: 'Durably accepted or existing idempotent run'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CollectionRun'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: 'Run status URL'
+  '/workspaces/{workspace}/runs':
+    get:
+      operationId: listCollectionRuns
+      summary: 'List run metadata'
+      description: 'Requires runs:read and Owner/Admin/Editor. Sorted by creation time and UUID descending. Ciphertext and resolved variables are never selected or returned.'
+      parameters:
+        -
+          $ref: '#/components/parameters/WorkspaceId'
+        -
+          name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        -
+          name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+      responses:
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+        500:
+          $ref: '#/components/responses/Problem'
+        200:
+          description: 'Cursor-paginated runs'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - links
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CollectionRun'
+                  links:
+                    type: object
+                  meta:
+                    type: object
+  '/workspaces/{workspace}/runs/{run}':
+    get:
+      operationId: getCollectionRun
+      summary: 'Read durable run progress'
+      description: 'Requires runs:read and Owner/Admin/Editor. Cross-tenant IDs are concealed as 404. Progress updates when workers or reconciliation run.'
+      parameters:
+        -
+          $ref: '#/components/parameters/WorkspaceId'
+        -
+          name: run
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+        500:
+          $ref: '#/components/responses/Problem'
+        200:
+          description: 'Run metadata'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CollectionRun'
+  '/workspaces/{workspace}/runs/{run}/items':
+    get:
+      operationId: listCollectionRunItems
+      summary: 'Read item and attempt results'
+      description: 'Requires runs:read and Owner/Admin/Editor. Ordered by zero-based iteration and sequence. Artifact bodies expire after 24 hours; downloading via the artifact endpoint additionally requires executions:run. Unknown attempts require explicit new submission, never automatic replay.'
+      parameters:
+        -
+          $ref: '#/components/parameters/WorkspaceId'
+        -
+          name: run
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        -
+          name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        -
+          name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+      responses:
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+        500:
+          $ref: '#/components/responses/Problem'
+        200:
+          description: 'Cursor-paginated items with bounded attempt metadata'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - links
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CollectionRunItem'
+                  links:
+                    type: object
+                  meta:
+                    type: object
+  '/workspaces/{workspace}/runs/{run}/cancel':
+    post:
+      operationId: cancelCollectionRun
+      summary: 'Cancel unsent collection work'
+      description: 'Requires runs:write and Owner/Admin/Editor. Idempotent command; no If-Match required. Claimed in-flight requests may finish. Cancellation cannot undo upstream side effects. Terminal state converges after completion/reconciliation.'
+      parameters:
+        -
+          $ref: '#/components/parameters/WorkspaceId'
+        -
+          name: run
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Problem'
+        404:
+          $ref: '#/components/responses/Problem'
+        422:
+          $ref: '#/components/responses/Problem'
+        429:
+          $ref: '#/components/responses/Problem'
+        500:
+          $ref: '#/components/responses/Problem'
+        200:
+          description: 'Cancellation requested, or unchanged terminal run'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CollectionRun'
+components:
+  parameters:
+    WorkspaceId:
+      name: workspace
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'Sanctum personal access token; no session-cookie authentication on these routes.'
+  responses:
+    Unauthorized:
+      description: 'A valid bearer token is required'
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+          example: Bearer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Problem:
+      description: 'Request failed; status mirrors the HTTP status. 429 responses include Retry-After.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+  schemas:
+    ExecutionInput:
+      type: object
+      additionalProperties: false
+      properties:
+        request:
+          $ref: '#/components/schemas/RequestDefinition'
+        saved_request_id:
+          type: string
+          format: uuid
+        environment_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        variables:
+          type: object
+          maxProperties: 1000
+          propertyNames:
+            pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+          additionalProperties:
+            type: string
+            maxLength: 65536
+      oneOf:
+        -
+          required:
+            - request
+          not:
+            required:
+              - saved_request_id
+        -
+          required:
+            - saved_request_id
+          not:
+            required:
+              - request
+    RequestDefinition:
+      type: object
+      additionalProperties: false
+      required:
+        - method
+        - url_template
+      properties:
+        definition_version:
+          type: integer
+          const: 1
+        method:
+          type: string
+          enum:
+            - GET
+            - HEAD
+            - POST
+            - PUT
+            - PATCH
+            - DELETE
+            - OPTIONS
+        url_template:
+          type: string
+          minLength: 1
+          maxLength: 8192
+        headers:
+          type: array
+          maxItems: 100
+          description: 'Ordered, case-insensitive names with duplicate values preserved; no framing or hop-by-hop headers.'
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - name
+              - value
+            properties:
+              name:
+                type: string
+                minLength: 1
+                maxLength: 256
+              value:
+                type: string
+                maxLength: 32768
+              enabled:
+                type: boolean
+                default: true
+        query_params:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/NameValue'
+        body:
+          $ref: '#/components/schemas/RequestBody'
+        auth:
+          oneOf:
+            -
+              type: object
+              additionalProperties: false
+              required:
+                - type
+              properties:
+                type:
+                  const: none
+            -
+              type: object
+              additionalProperties: false
+              required:
+                - type
+                - token_variable
+              properties:
+                type:
+                  const: bearer
+                token_variable:
+                  $ref: '#/components/schemas/VariableName'
+            -
+              type: object
+              additionalProperties: false
+              required:
+                - type
+                - username_variable
+                - password_variable
+              properties:
+                type:
+                  const: basic
+                username_variable:
+                  $ref: '#/components/schemas/VariableName'
+                password_variable:
+                  $ref: '#/components/schemas/VariableName'
+        options:
+          type: object
+          additionalProperties: false
+          properties:
+            timeout_ms:
+              type: integer
+              minimum: 100
+              maximum: 30000
+              default: 15000
+            follow_redirects:
+              type: boolean
+              default: false
+        assertions:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/DeclarativeAssertion'
+    VariableName:
+      type: string
+      pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+    NameValue:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - value
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 8192
+        value:
+          type: string
+        enabled:
+          type: boolean
+          default: true
+    RequestBody:
+      description: 'Compiled content is capped at 10 MiB including multipart framing. HEAD permits only none.'
+      oneOf:
+        -
+          type: object
+          additionalProperties: false
+          required:
+            - mode
+          properties:
+            mode:
+              const: none
+        -
+          type: object
+          additionalProperties: false
+          required:
+            - mode
+            - text
+          properties:
+            mode:
+              const: json
+            text:
+              type: string
+              description: 'JSON text validated after variable substitution'
+        -
+          type: object
+          additionalProperties: false
+          required:
+            - mode
+            - text
+          properties:
+            mode:
+              const: raw
+            text:
+              type: string
+            media_type:
+              type: string
+              maxLength: 255
+              default: text/plain
+        -
+          type: object
+          additionalProperties: false
+          required:
+            - mode
+            - fields
+          properties:
+            mode:
+              const: urlencoded
+            fields:
+              type: array
+              maxItems: 1000
+              items:
+                $ref: '#/components/schemas/NameValue'
+        -
+          type: object
+          additionalProperties: false
+          required:
+            - mode
+            - upload_id
+          properties:
+            mode:
+              const: binary
+            upload_id:
+              type: string
+              format: uuid
+            media_type:
+              type: string
+              maxLength: 255
+              default: application/octet-stream
+        -
+          type: object
+          additionalProperties: false
+          required:
+            - mode
+            - parts
+          properties:
+            mode:
+              const: multipart
+            parts:
+              type: array
+              maxItems: 100
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - name
+                properties:
+                  name:
+                    type: string
+                    minLength: 1
+                    maxLength: 256
+                  value:
+                    type: string
+                  upload_id:
+                    type: string
+                    format: uuid
+                  filename:
+                    type: string
+                    maxLength: 255
+                    description: 'Plain filename without path separators or control characters'
+                  enabled:
+                    type: boolean
+                    default: true
+                oneOf:
+                  -
+                    required:
+                      - value
+                    not:
+                      required:
+                        - upload_id
+                  -
+                    required:
+                      - upload_id
+                    not:
+                      required:
+                        - value
+    Upload:
+      type: object
+      required:
+        - id
+        - content_type
+        - size_bytes
+        - sha256
+        - expires_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        content_type:
+          type: string
+        size_bytes:
+          type: integer
+          minimum: 0
+          maximum: 10485760
+        sha256:
+          type: string
+          minLength: 64
+          maxLength: 64
+        expires_at:
+          type: string
+          format: date-time
+    ExecutionEnvelope:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: object
+          required:
+            - execution_id
+            - outcome
+            - upstream
+            - timings_us
+            - hops
+            - error
+            - assertion_outcome
+            - assertions
+          properties:
+            execution_id:
+              type: string
+              format: uuid
+            outcome:
+              enum:
+                - response_received
+                - failed
+            upstream:
+              oneOf:
+                -
+                  type: 'null'
+                -
+                  type: object
+                  required:
+                    - status
+                    - headers
+                    - body
+                  properties:
+                    status:
+                      type: integer
+                    headers:
+                      type: array
+                      items:
+                        type: object
+                        required:
+                          - name
+                          - values
+                        properties:
+                          name:
+                            type: string
+                          values:
+                            type: array
+                            items:
+                              type: string
+                    body:
+                      $ref: '#/components/schemas/ResponseBody'
+            timings_us:
+              $ref: '#/components/schemas/Timings'
+              description: 'Final hop phases plus execution_wall across all phases and redirects.'
+            hops:
+              type: array
+              items:
+                type: object
+                properties:
+                  timings_us:
+                    $ref: '#/components/schemas/Timings'
+                  offsets_us:
+                    type: object
+                    additionalProperties:
+                      type:
+                        - integer
+                        - 'null'
+                  source:
+                    enum:
+                      - curl_integer_microseconds
+                      - curl_seconds_converted
+                  connection_reused:
+                    type: boolean
+                    const: false
+                  availability:
+                    type: object
+                    additionalProperties:
+                      enum:
+                        - measured
+                        - not_completed
+                        - not_applicable
+                        - invalid_or_missing_offsets
+                  status:
+                    type:
+                      - integer
+                      - 'null'
+                  bytes_received:
+                    type: integer
+                  header_bytes:
+                    type: integer
+            error:
+              oneOf:
+                -
+                  type: 'null'
+                -
+                  type: object
+                  required:
+                    - code
+                  properties:
+                    code:
+                      type: string
+                      enum:
+                        - timeout
+                        - dns_timeout
+                        - dns_failed
+                        - connection_failed
+                        - tls_failed
+                        - transport_failed
+                        - invalid_request
+                        - invalid_response
+                        - invalid_response_headers
+                        - response_body_too_large
+                        - response_headers_too_large
+                        - response_storage_failed
+                        - request_body_read_failed
+                        - redirect_limit
+                        - invalid_redirect
+            assertion_outcome:
+              enum:
+                - not_evaluated
+                - passed
+                - failed
+            assertions:
+              type: array
+              items:
+                $ref: '#/components/schemas/AssertionResult'
+        meta:
+          type: object
+          required:
+            - trace_id
+          properties:
+            trace_id:
+              type: string
+              format: uuid
+    Timings:
+      type: object
+      description: 'Integer microseconds represent precision, not guaranteed accuracy. TTFB includes connection setup. Pinned cURL lookup overhead is separate from controlled DNS duration.'
+      properties:
+        dns_resolution:
+          type:
+            - integer
+            - 'null'
+        curl_namelookup:
+          type:
+            - integer
+            - 'null'
+        tcp:
+          type:
+            - integer
+            - 'null'
+        tls:
+          type:
+            - integer
+            - 'null'
+        ttfb:
+          type:
+            - integer
+            - 'null'
+        request_and_wait:
+          type:
+            - integer
+            - 'null'
+        download:
+          type:
+            - integer
+            - 'null'
+        transfer_total:
+          type:
+            - integer
+            - 'null'
+        execution_wall:
+          type: integer
+    ResponseBody:
+      description: 'Original content-encoded bytes; no automatic gzip decompression. Inline size is at most 256 KiB before base64 encoding. Artifacts expire after 24 hours.'
+      oneOf:
+        -
+          type: object
+          required:
+            - encoding
+            - data
+            - size_bytes
+            - truncated
+          properties:
+            encoding:
+              enum:
+                - utf-8
+                - base64
+            data:
+              type: string
+            size_bytes:
+              type: integer
+            truncated:
+              const: false
+        -
+          type: object
+          required:
+            - encoding
+            - artifact_id
+            - size_bytes
+            - truncated
+            - expires_at
+          properties:
+            encoding:
+              const: artifact
+            artifact_id:
+              type: string
+              format: uuid
+            size_bytes:
+              type: integer
+            truncated:
+              const: false
+            expires_at:
+              type: string
+              format: date-time
+    WorkspaceEnvelope:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/Workspace'
+    Workspace:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - slug
+        - owner_id
+        - lock_version
+        - default_environment
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        slug:
+          type: string
+        lock_version:
+          type: integer
+          minimum: 1
+        default_environment:
+          oneOf:
+            -
+              $ref: '#/components/schemas/Environment'
+            -
+              type: 'null'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Environment:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - workspace_id
+        - name
+        - is_default
+        - lock_version
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        is_default:
+          type: boolean
+        lock_version:
+          type: integer
+          minimum: 1
+    EnvironmentVariable:
+      type: object
+      description: 'Write-only encrypted values; metadata only for every role. Empty plaintext still has an authenticated encrypted value.'
+      additionalProperties: false
+      required:
+        - id
+        - environment_id
+        - key
+        - has_value
+        - is_secret
+        - enabled
+        - lock_version
+      properties:
+        id:
+          type: string
+          format: uuid
+        environment_id:
+          type: string
+          format: uuid
+        key:
+          type: string
+          pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+        has_value:
+          type: boolean
+        is_secret:
+          type: boolean
+        enabled:
+          type: boolean
+        lock_version:
+          type: integer
+          minimum: 1
+    ProblemDetails:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - instance
+        - trace_id
+      properties:
+        type:
+          type: string
+          const: 'about:blank'
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        instance:
+          type: string
+          description: 'Request path without query parameters'
+        trace_id:
+          type: string
+          format: uuid
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    Collection:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - workspace_id
+        - name
+        - description
+        - position
+        - lock_version
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type:
+            - string
+            - 'null'
+        position:
+          type: integer
+        lock_version:
+          type: integer
+          minimum: 1
+    CollectionInput:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 160
+        description:
+          type:
+            - string
+            - 'null'
+          maxLength: 10000
+    CollectionPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 160
+        description:
+          type:
+            - string
+            - 'null'
+          maxLength: 10000
+    EnvironmentInput:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+    EnvironmentPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+    VariableInput:
+      type: object
+      additionalProperties: false
+      required:
+        - key
+        - value
+      properties:
+        key:
+          type: string
+          maxLength: 128
+          pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+        value:
+          type: string
+          maxLength: 65536
+          writeOnly: true
+          description: 'Preserves whitespace and empty strings; authenticated encryption is applied by the server.'
+        is_secret:
+          type: boolean
+          default: true
+        enabled:
+          type: boolean
+          default: true
+    VariablePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+          maxLength: 128
+          pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+        value:
+          type: string
+          maxLength: 65536
+          writeOnly: true
+          description: 'Preserves whitespace and empty strings; authenticated encryption is applied by the server.'
+        is_secret:
+          type: boolean
+          default: true
+        enabled:
+          type: boolean
+          default: true
+      description: 'Omitted value preserves ciphertext. A supplied value replaces it. Null is rejected. Both secret and nonsecret values are encrypted.'
+    SavedRequestInput:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - definition
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 160
+        definition:
+          $ref: '#/components/schemas/RequestDefinition'
+    SavedRequestPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 160
+        definition:
+          $ref: '#/components/schemas/RequestDefinition'
+      description: 'Omitted definition is preserved; supplied definition replaces the complete definition and passes the existing execution validator.'
+    SavedRequestSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - workspace_id
+        - collection_id
+        - name
+        - method
+        - url_template
+        - position
+        - lock_version
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: string
+          format: uuid
+        collection_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        method:
+          enum:
+            - GET
+            - HEAD
+            - POST
+            - PUT
+            - PATCH
+            - DELETE
+            - OPTIONS
+        url_template:
+          type: string
+        position:
+          type: integer
+        lock_version:
+          type: integer
+          minimum: 1
+    SavedRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - workspace_id
+        - collection_id
+        - name
+        - position
+        - lock_version
+        - definition
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: string
+          format: uuid
+        collection_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        position:
+          type: integer
+        lock_version:
+          type: integer
+          minimum: 1
+        definition:
+          $ref: '#/components/schemas/RequestDefinition'
+    WorkspacePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        slug:
+          type: string
+          maxLength: 120
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+    Ordering:
+      type: object
+      additionalProperties: false
+      required:
+        - ordered_ids
+      properties:
+        ordered_ids:
+          type: array
+          minItems: 1
+          maxItems: 5000
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+    MemberInput:
+      type: object
+      additionalProperties: false
+      required:
+        - user_id
+        - role
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        role:
+          enum:
+            - admin
+            - editor
+            - viewer
+    OwnershipInput:
+      type: object
+      additionalProperties: false
+      required:
+        - user_id
+      properties:
+        user_id:
+          type: string
+          format: uuid
+    WorkspaceMember:
+      type: object
+      additionalProperties: false
+      required:
+        - user_id
+        - name
+        - role
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        role:
+          enum:
+            - owner
+            - admin
+            - editor
+            - viewer
+    StartCollectionRunInput:
+      type: object
+      additionalProperties: false
+      properties:
+        environment_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        variables:
+          type: object
+          maxProperties: 1000
+          propertyNames:
+            pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+          additionalProperties:
+            type: string
+            maxLength: 65536
+        iterations:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 1
+        execution_mode:
+          enum:
+            - sequential
+            - parallel
+          default: sequential
+        concurrency:
+          type: integer
+          minimum: 1
+          maximum: 4
+          default: 1
+        stop_on_failure:
+          type: boolean
+          default: true
+      description: 'Sequential mode requires concurrency 1. Maximum 100 saved requests and 1000 total items; combined plaintext snapshot budget 16 MiB. Default, selected and override variables resolve once at submission.'
+    CollectionRun:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - workspace_id
+        - requested_by
+        - collection_id
+        - environment_id
+        - state
+        - execution_mode
+        - concurrency
+        - stop_on_failure
+        - total_count
+        - counts
+        - created_at
+        - started_at
+        - finished_at
+        - cancel_requested_at
+        - deadline_at
+        - expires_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: string
+          format: uuid
+        requested_by:
+          type: string
+          format: uuid
+        collection_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        environment_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        state:
+          enum:
+            - queued
+            - running
+            - completed
+            - failed
+            - cancelled
+        execution_mode:
+          enum:
+            - sequential
+            - parallel
+        concurrency:
+          type: integer
+          minimum: 1
+          maximum: 4
+        stop_on_failure:
+          type: boolean
+        total_count:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+        created_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        started_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        finished_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        cancel_requested_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        deadline_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        expires_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    AssertionResult:
+      type: object
+      additionalProperties: false
+      required:
+        - index
+        - type
+        - passed
+      properties:
+        index:
+          type: integer
+        type:
+          enum:
+            - status
+            - header
+            - json_path
+        passed:
+          type: boolean
+    DeclarativeAssertion:
+      oneOf:
+        -
+          type: object
+          additionalProperties: false
+          required:
+            - type
+            - operator
+            - expected
+          properties:
+            type:
+              const: status
+            operator:
+              enum:
+                - equals
+                - not_equals
+            expected:
+              type: integer
+              minimum: 100
+              maximum: 599
+        -
+          type: object
+          additionalProperties: false
+          required:
+            - type
+            - operator
+            - name
+          properties:
+            type:
+              const: header
+            operator:
+              enum:
+                - equals
+                - not_equals
+                - contains
+                - exists
+            name:
+              type: string
+              maxLength: 256
+              pattern: "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+            expected:
+              type: string
+          allOf:
+            -
+              if:
+                properties:
+                  operator:
+                    enum:
+                      - equals
+                      - not_equals
+                      - contains
+              then:
+                required:
+                  - expected
+        -
+          type: object
+          additionalProperties: false
+          required:
+            - type
+            - operator
+            - path
+          properties:
+            type:
+              const: json_path
+            operator:
+              enum:
+                - equals
+                - not_equals
+                - exists
+            path:
+              type: string
+              maxLength: 512
+              pattern: '^\$(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,5}\])*$'
+            expected: {}
+          allOf:
+            -
+              if:
+                properties:
+                  operator:
+                    enum:
+                      - equals
+                      - not_equals
+                      - contains
+              then:
+                required:
+                  - expected
+      description: 'Maximum 4096 encoded bytes per assertion. Header names compare case-insensitively; equals matches any repeated value. JSON equality is strict and supports null. Missing paths fail all operators. JSON decoding is limited to 1 MiB and depth 32; compressed bodies are not decoded. Arbitrary scripts, filters, wildcard paths and extraction are unsupported.'
+    ExecutionAttempt:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - attempt_number
+        - transport_outcome
+        - assertion_outcome
+        - assertions
+        - upstream_status
+        - error_code
+        - diagnostics
+        - bytes_received
+        - artifact_id
+        - queue_age_us
+        - dns_resolution_us
+        - tcp_us
+        - tls_us
+        - ttfb_us
+        - download_us
+        - transfer_total_us
+        - execution_wall_us
+        - started_at
+        - finished_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        attempt_number:
+          type: integer
+          minimum: 1
+        transport_outcome:
+          enum:
+            - prepared
+            - sending
+            - response_received
+            - failed
+            - unknown
+        assertion_outcome:
+          enum:
+            - not_evaluated
+            - passed
+            - failed
+        assertions:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/AssertionResult'
+        upstream_status:
+          type:
+            - integer
+            - 'null'
+        error_code:
+          type:
+            - string
+            - 'null'
+        diagnostics:
+          type: object
+          description: 'Bounded timing/hop metadata and assertion booleans; never request/response header values, assertion expected values or bodies.'
+        bytes_received:
+          type: integer
+          minimum: 0
+        artifact_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        queue_age_us:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+        dns_resolution_us:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+        tcp_us:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+        tls_us:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+        ttfb_us:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+        download_us:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+        transfer_total_us:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+        execution_wall_us:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+        started_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        finished_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    CollectionRunItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - run_id
+        - source_request_id
+        - source_revision
+        - iteration
+        - sequence
+        - state
+        - attempt_count
+        - attempts
+      properties:
+        id:
+          type: string
+          format: uuid
+        run_id:
+          type: string
+          format: uuid
+        source_request_id:
+          type: string
+          format: uuid
+        source_revision:
+          type: integer
+        iteration:
+          type: integer
+          minimum: 0
+        sequence:
+          type: integer
+          minimum: 0
+        state:
+          enum:
+            - queued
+            - running
+            - completed
+            - failed
+            - cancelled
+            - skipped
+            - unknown
+        attempt_count:
+          type: integer
+        attempts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExecutionAttempt'

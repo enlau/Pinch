@@ -1,0 +1,42 @@
+@import 'tailwindcss';
+@import './app/styles/global.css';
+
+/* Tailwind v4 is the single token source for utilities and component CSS. */
+@theme static {
+  --color-canvas: #0d1117;
+  --color-surface: #161b22;
+  --color-raised: #1c2128;
+  --color-overlay: #21262d;
+  --color-ink: #e6edf3;
+  --color-muted: #8b949e;
+  --color-subtle: #6e7681;
+  --color-line: #30363d;
+  --color-primary: #2f81f7;
+  --color-primary-hover: #388bfd;
+  --color-link: #58a6ff;
+  --color-positive: #238636;
+  --color-positive-hover: #2ea043;
+  --color-success: #3fb950;
+  --color-warning: #d29922;
+  --color-danger: #f85149;
+  --color-tab-accent: #f78166;
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+  --text-meta: 0.75rem;
+  --text-body: 0.875rem;
+  --text-section: 1rem;
+  --text-page: 1.25rem;
+  --spacing: 0.25rem;
+  --radius-control: 0.375rem;
+  --radius-small: 0.1875rem;
+  --animate-duration-fast: 120ms;
+}
+
+:root {
+  --layout-header-height: 64px;
+  --layout-footer-height: 30px;
+  --layout-sidebar-width: 248px;
+  --layout-toolbar-height: 56px;
+  --layout-tab-height: 42px;
+  --layout-content-max: 1040px;
+}

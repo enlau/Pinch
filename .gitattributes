@@ -1,0 +1,5 @@
+# Auto detect text files and perform LF normalization
+*.php linguist-detectable=false
+pinch-frontend/** linguist-language=Javascript
+#pinch-frontend/** linguist-detectable=true
+pinch-api/** linguist-language=PHP
